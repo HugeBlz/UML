@@ -1,0 +1,52 @@
+@startuml
+title Component Diagram: Система обработки чисел (3-х уровневая архитектура)
+skinparam componentStyle rectangle
+
+component "Внешняя система (Клиент)" as Client {
+    component "[HTTP Client]" as HTTPClient
+}
+
+component "Веб-сервер (Nginx/Apache)" as WebServer {
+    component "[Reverse Proxy]" as Proxy
+    interface "HTTP POST /api/increment" as WebIface
+}
+
+component "Сервер приложений (Spring Boot/Node.js)" as AppServer {
+    component "REST API Controller" as Controller #lightblue
+    component "Сервис обработки чисел" as Service #lightblue
+    component "Репозиторий данных" as Repository #lightblue
+    component "Логгер (SLF4J)" as Logger #lightgreen
+}
+
+database "База Данных (PostgreSQL/MySQL)" as Database {
+    component "[Таблица ProcessedNumbers]" as DBTable
+}
+
+interface "IHTTP Handler" as HandlerPort on Controller
+interface "IBusiness Logic" as LogicPort on Service
+interface "IData Access" as DataPort on Repository
+
+interface "IData Service" as DataReq on Service
+interface "ILogging Service" as LogReq on Service
+interface "ILogging Service" as LogReq2 on Controller
+interface "IDB Connection" as DBReq on Repository
+
+HTTPClient -> WebIface : HTTP Request/Response\n(POST /api/increment, JSON)
+
+Proxy --> HandlerPort : Проксирует запрос
+
+Controller --> LogicPort : Вызывает бизнес-логику
+Service --> DataReq : Запрашивает/сохраняет данные
+Service --> LogReq : Логирует ошибки
+Controller ..> LogReq2 : Логирует входящие запросы\n(опционально)
+
+Controller .. HandlerPort
+Service .. LogicPort
+Service .. DataReq
+Repository .. DataPort
+Repository .. DBReq
+Logger .. (LogReq, LogReq2)
+
+DBReq -> DBTable : JDBC/ORM Query\n(SELECT, INSERT)
+
+@enduml
