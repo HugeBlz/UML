@@ -1,0 +1,101 @@
+@startuml
+title Sequence Diagram: Обработка HTTP POST запроса с числом
+skinparam sequenceMessageAlign center
+skinparam LifelineStrategy solid
+
+actor "Клиент" as Client
+participant "Веб-сервер\n(Reverse Proxy)" as WebServer
+participant "Controller\n(REST API)" as Controller
+participant "NumberService\n(Бизнес-логика)" as Service
+participant "NumberRepository\n(Доступ к данным)" as Repository
+participant "База данных" as Database
+participant "Система логирования" as Logger
+
+group Успешная обработка числа [n = 5]
+  Client -> WebServer : 1: HTTP POST /api/increment\nContent-Type: application/json\n{"number": 5}
+  WebServer -> Controller : 2: Проксирует запрос
+  
+  Controller -> Controller : 3: Валидация входных данных\n(0 ≤ n ≤ N, натуральное)
+  
+  Controller -> Service : 4: processNumber(5)
+  
+  Service -> Repository : 5: exists(5)
+  Repository -> Database : 6: SELECT FROM processed_numbers\nWHERE value = 5
+  Database --> Repository : 7: false (не найдено)
+  Repository --> Service : 8: false
+  
+  Service -> Repository : 9: exists(6) [Проверка n+1]
+  Repository -> Database : 10: SELECT FROM processed_numbers\nWHERE value = 6
+  Database --> Repository : 11: false (не найдено)
+  Repository --> Service : 12: false
+  
+  Service -> Repository : 13: save(5)
+  Repository -> Database : 14: INSERT INTO processed_numbers\nVALUES (5)
+  Database --> Repository : 15: OK (commit)
+  Repository --> Service : 16: OK
+  
+  Service --> Controller : 17: return 6
+  
+  Controller -> Controller : 18: Формирование успешного ответа
+  
+  Controller --> WebServer : 19: HTTP 200 OK\n{"result": 6}
+  WebServer --> Client : 20: HTTP 200 OK\n{"result": 6}
+end
+
+group Исключение #1: Число уже обрабатывалось [n = 5]
+  Client -> WebServer : 1a: HTTP POST /api/increment\n{"number": 5}
+  WebServer -> Controller : 2a: Проксирует запрос
+  Controller -> Controller : 3a: Валидация OK
+  Controller -> Service : 4a: processNumber(5)
+  
+  Service -> Repository : 5a: exists(5)
+  Repository -> Database : 6a: SELECT ... WHERE value = 5
+  Database --> Repository : 7a: true (НАЙДЕНО!)\nЧисло уже существует
+  Repository --> Service : 8a: true
+  
+  Service -> Logger : 9a: logError("Число 5 уже обрабатывалось")
+  Service --> Controller : 10a: throw DuplicateNumberException("Число 5 уже обрабатывалось")
+  
+  Controller -> Controller : 11a: Формирование ответа об ошибке
+  Controller --> WebServer : 12a: HTTP 409 Conflict\n{"error": "Число уже обрабатывалось"}
+  WebServer --> Client : 13a: HTTP 409 Conflict\n{"error": "Число уже обрабатывалось"}
+end
+
+group Исключение #2: n+1 уже обрабатывался [n = 5, а 6 уже есть в БД]
+  Client -> WebServer : 1b: HTTP POST /api/increment\n{"number": 5}
+  WebServer -> Controller : 2b: Проксирует запрос
+  Controller -> Controller : 3b: Валидация OK
+  Controller -> Service : 4b: processNumber(5)
+  
+  Service -> Repository : 5b: exists(5)
+  Repository -> Database : 6b: SELECT ... WHERE value = 5
+  Database --> Repository : 7b: false
+  Repository --> Service : 8b: false
+  
+  Service -> Repository : 9b: exists(6) [Проверка n+1]
+  Repository -> Database : 10b: SELECT ... WHERE value = 6
+  Database --> Repository : 11b: true (НАЙДЕНО!)\nn+1 уже существует
+  Repository --> Service : 12b: true
+  
+  Service -> Logger : 13b: logError("Число 6 уже обрабатывалось, нельзя отправить 5")
+  Service --> Controller : 14b: throw ConsecutiveNumberException("Предшествующее число уже обработано")
+  
+  Controller -> Controller : 15b: Формирование ответа об ошибке
+  Controller --> WebServer : 16b: HTTP 409 Conflict\n{"error": "Нарушена последовательность"}
+  WebServer --> Client : 17b: HTTP 409 Conflict\n{"error": "Нарушена последовательность"}
+end
+
+group Ошибка валидации [n = -1]
+  Client -> WebServer : 1c: HTTP POST /api/increment\n{"number": -1}
+  WebServer -> Controller : 2c: Проксирует запрос
+  
+  Controller -> Controller : 3c: Валидация: n = -1 < 0 → ОШИБКА
+  
+  Controller -> Logger : 4c: logWarn("Некорректный вход: -1")
+  Controller -> Controller : 5c: Формирование ответа об ошибке
+  
+  Controller --> WebServer : 6c: HTTP 400 Bad Request\n{"error": "Число должно быть от 0 до N"}
+  WebServer --> Client : 7c: HTTP 400 Bad Request\n{"error": "Число должно быть от 0 до N"}
+end
+
+@enduml
